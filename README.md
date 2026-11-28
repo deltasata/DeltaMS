@@ -9,6 +9,9 @@ a yes/no answer per patient.
 It uses the **MSSEG-2** data (MICCAI 2021 challenge) and the challenge's own scoring program, so the numbers
 can be compared with the published ones.
 
+A plain-language account of the data, the training and the questions asked, written for readers with a
+physics background, is in [`docs/explainer.md`](docs/explainer.md).
+
 **Status (November 2026): work in progress.** Code for data preparation, scoring, the classical baseline and
 the nnU-Net baseline is here; results are added as experiments finish.
 
@@ -19,8 +22,9 @@ the nnU-Net baseline is here; results are added as experiments finish.
   Dice, false lesions on patients without new lesions, and patient-level yes/no accuracy.
 - **Honest validation.** The challenge test set is not available, so models are compared with 5-fold
   cross-validation on the 40 training patients. Each fold holds out whole scanner models, so every fold is
-  tested on a scanner it never saw during training. These numbers are not directly comparable with the
-  leaderboard; this is stated wherever they appear.
+  tested on at least one scanner model absent from its training folds. This only partly imitates the test set's
+  unseen GE scanners: some held-out models are close relatives of training ones. These numbers are not directly
+  comparable with the leaderboard; this is stated wherever they appear.
 - **Pre-registration.** Each comparison (metric, split, seeds) is fixed before it is run, and every result is
   reported, including failed runs.
 - **Baselines first.**
@@ -37,30 +41,40 @@ the nnU-Net baseline is here; results are added as experiments finish.
 | nnU-Net v2 (3d_fullres, Dice loss without smoothing) | 0.65 ± 0.16 | 0.57 ± 0.11 | 0.0 | 0.90 |
 | nnU-Net v2, residual encoder (ResEnc M), same loss | 0.56 ± 0.13 | 0.52 ± 0.11 | 0.0 | 0.88 |
 
-Mean over held-out patients (29 with new lesions, 11 without); ± is the spread across the 5 folds. For
+Mean over held-out patients (29 with new lesions, 11 without); ± is the standard deviation of the 5 fold means.
+Each row is a single training run per fold (nnU-Net training is not seeded); repeat runs are in progress to
+measure the run-to-run scatter. For
 reference, the best published test-set results are lesion F1 0.54 and Dice 0.51, but on 60 different patients
 that include scanners absent from training, so the numbers above are **not** a leaderboard comparison. The
-nnU-Net baseline makes no false detections on lesion-free patients; its errors are missed lesions.
+nnU-Net baseline makes no false detections on lesion-free patients. On patients with new lesions it both misses
+lesions (four patients get no detection at all) and makes false ones (about one predicted lesion in four).
 
-**The larger residual-encoder network did worse.** Paired over the 29 patients with new lesions, its lesion
-F1 is 0.09 lower (95% bootstrap interval 0.01-0.20 lower), so by the rule fixed before training it is dropped
-and the default network stays the baseline.
+**The larger residual-encoder network did not do better.** Paired over the 29 patients with new lesions, its
+lesion F1 is 0.09 lower (95% patient-bootstrap interval 0.01-0.20 lower), so by the rule fixed before training
+it is dropped and the default network stays the baseline. The interval covers the scatter between patients
+only, not between training runs (one run per fold each), and no sign of overfitting was found, so this is a
+decision, not an explanation.
 
-**Lesion confidences.** The network's lesion probabilities are almost all 0 or 1, so the raw value is not a
-usable confidence: it says ~100% for every lesion while about three in four are real (judged by the official
-scorer, lesion by lesion). A two-parameter correction (Platt scaling of the mean lesion probability), fitted on
-each fold's other folds only, brings the Brier score from 0.26 to 0.15 and the calibration error from 0.26 to
-0.06. Moving the probability threshold barely changes the results: missed lesions get probabilities near zero,
+**Lesion confidences.** The highest voxel probability inside a predicted lesion is almost always close to 1,
+so it is not a usable confidence: it says ~100% for every lesion while about three in four are real (judged by
+the official scorer, lesion by lesion). A two-parameter correction (Platt scaling of the mean lesion
+probability), fitted on each fold's other folds only, brings the Brier score from 0.26 to 0.15 and the
+calibration error from 0.26 to 0.06. Most of this gain is getting the overall rate right: a constant equal to
+the other folds' fraction of real lesions already scores 0.20. Beyond that, the correction separates real from
+false lesions only modestly (AUC 0.77). Moving the probability threshold barely changes the results: missed lesions get probabilities near zero,
 not just below the threshold.
 
 **Finding so far:** with its default loss, nnU-Net learned to predict "no lesion" everywhere in every fold
-after about 10-20 epochs and never recovered. The soft Dice loss with a small smoothing constant gives a
-perfect score to an empty prediction on a training patch without lesions, and here such patches are
-common. The built-in nnU-Net variant without smoothing trains normally.
+after about 10-20 epochs and never recovered. A likely explanation, not proven: the soft Dice loss is computed
+over the whole batch and has a small smoothing constant, which gives a perfect score to an empty prediction
+on a batch with no lesion voxels; with a quarter of the patients lesion-free, such batches occur. The
+built-in nnU-Net variant without smoothing trains normally.
 
 ## Repository layout
 
 ```
+docs/
+  explainer.md            the project explained for physicists: data, training, questions and answers
 scripts/
   evaluate.py             official scoring with Anima (checks the grid, then scores)
   leaderboard.py          summary of the published per-patient challenge results
