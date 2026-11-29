@@ -88,6 +88,10 @@ scripts/
   predict_heldout_probs.sh  re-predicts held-out folds, saving lesion probabilities
   analyse_confidence.py   threshold sweep and calibration of the raw lesion probabilities
   recalibrate.py          cross-fitted recalibration of lesion confidences
+  trainers/deltams_trainers.py  trainer classes: repeat runs of the baseline, stronger augmentation (DA5)
+  install_trainers.sh     links those classes into the installed nnU-Net so it can find them
+  gpu_queue.sh            queue: starts the next training run whenever a GPU is free
+  make_e3_dataset.py      dataset with brain-mask intensity normalisation and a difference channel
 env.sh                    keeps every cache, model and temporary file inside the project folder
 requirements.txt
 ```
@@ -115,6 +119,19 @@ scripts/predict_heldout_probs.sh nnUNetTrainerDiceCELoss_noSmooth nnUNetPlans re
 cd scripts && python analyse_confidence.py --probs ../results/E1b/probs \
     --trainer nnUNetTrainerDiceCELoss_noSmooth --name E1b
 python recalibrate.py --probs ../results/E1b/probs --name E1b
+```
+
+Repeat runs and the brain-normalised dataset with a difference channel (experiments in progress; brain masks
+from HD-BET, `hd-bet -i <dir of FLAIR scans> -o data/derived/hdbet_out --disable_tta --save_bet_mask --no_bet_image`):
+
+```bash
+scripts/install_trainers.sh
+python scripts/make_e3_dataset.py
+nnUNetv2_plan_and_preprocess -d 202 -c 3d_fullres
+# results/queue/jobs.txt: one run per line, "DATASET CONFIG FOLD TRAINER PLANS", e.g.
+#   201 3d_fullres 0 nnUNetTrainerDiceCELoss_noSmooth_rep2 nnUNetPlans
+#   202 3d_fullres 0 nnUNetTrainerDA5_DiceCELoss_noSmooth_rep1 nnUNetPlans
+scripts/gpu_queue.sh results/queue "0 1 2 3 4"
 ```
 
 ## Data use
