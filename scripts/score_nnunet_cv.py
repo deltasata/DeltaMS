@@ -24,12 +24,13 @@ def main():
     ap.add_argument("--trainer", required=True)
     ap.add_argument("--plans", default="nnUNetPlans")
     ap.add_argument("--config", default="3d_fullres")
+    ap.add_argument("--dataset", default="Dataset201_MSSEG2", help="nnU-Net dataset folder of the run")
     ap.add_argument("--name", required=True)
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args()
     os.umask(0o077)
-    run = Path(os.environ["nnUNet_results"]) / "Dataset201_MSSEG2" / f"{a.trainer}__{a.plans}__{a.config}"
-    splits = json.loads((Path(os.environ["nnUNet_preprocessed"]) / "Dataset201_MSSEG2/splits_final.json").read_text())
+    run = Path(os.environ["nnUNet_results"]) / a.dataset / f"{a.trainer}__{a.plans}__{a.config}"
+    splits = json.loads((Path(os.environ["nnUNet_preprocessed"]) / a.dataset / "splits_final.json").read_text())
     rows = []
     for k, s in enumerate(splits):
         for case in s["val"]:
