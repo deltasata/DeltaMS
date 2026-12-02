@@ -2,16 +2,23 @@
 # Simple GPU queue: start the next nnU-Net training whenever one of the allowed GPUs is free.
 # Jobs: one per line in QUEUE/jobs.txt, "DATASET CONFIG FOLD TRAINER PLANS"; lines are taken from the top, so
 # jobs can be inserted or appended while the queue runs. Started jobs move to QUEUE/started.txt.
-# A GPU is free if none of our queue's runs is on it, it has >= MIN_FREE MiB free and is < 50% busy
-# (left-over resources only). Usage: scripts/gpu_queue.sh QUEUE_DIR "1 2 3 4 5" [MIN_FREE_MIB]
+# A GPU is free if no nnUNetv2_train process of ours is on it (started by this queue or not), it has
+# >= MIN_FREE MiB free and is < 50% busy (left-over resources only). Each run gets 12 data-augmentation workers
+# (nnUNet_n_proc_DA; 5 runs on 64 CPU threads). Usage: scripts/gpu_queue.sh QUEUE_DIR "1 2 3 4 5" [MIN_FREE_MIB]
 set -u
 cd "$(dirname "$0")/.."
 source env.sh
 Q=$1; GPUS=$2; MIN_FREE=${3:-14000}
-export nnUNet_n_proc_DA=${nnUNet_n_proc_DA:-6} OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+export nnUNet_n_proc_DA=${nnUNet_n_proc_DA:-12} OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
 LOGDIR=results/train_logs; mkdir -p $LOGDIR; chmod 700 $LOGDIR
 declare -A PID
 log() { echo "$(date '+%F %T') $*" >> $Q/queue.log; }
+ours_on() {   # prints the pids of our nnU-Net trainings on GPU $1
+  local bus=$(nvidia-smi -i $1 --query-gpu=pci.bus_id --format=csv,noheader)
+  nvidia-smi --query-compute-apps=pid,gpu_bus_id --format=csv,noheader | tr -d ' ' | while IFS=, read p b; do
+    [ "$b" = "$bus" ] && ps -o user=,args= -p $p 2>/dev/null | grep -q "^$USER .*nnUNetv2_train" && echo $p
+  done
+}
 log "queue started on GPUs $GPUS"
 while true; do
   for g in $GPUS; do   # forget finished runs
@@ -23,6 +30,7 @@ while true; do
   else
     for g in $GPUS; do
       [ -n "${PID[$g]:-}" ] && continue
+      [ -n "$(ours_on $g)" ] && continue
       read used total util < <(nvidia-smi -i $g --query-gpu=memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits | tr -d ',')
       if [ $((total-used)) -ge $MIN_FREE ] && [ $util -lt 50 ]; then
         read ds cfg fold tr pl <<< "$job"
